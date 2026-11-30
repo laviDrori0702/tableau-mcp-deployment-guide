@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tableau MCP for the Plugin</title>
-<meta name="description" content="Make a self-hosted Tableau MCP server handle the files that Tableau's Claude plugin needs, using a local file store instead of Amazon S3.">
+<meta name="description" content="Make a self-hosted Tableau MCP server handle the files that Tableau's Claude plugin needs, using a local file store instead of Amazon S3. Apply the changes to your own clone with your coding agent.">
 <style>
   :root {
     --bg: #f7f8f9; --surface: #ffffff; --sunk: #eef1f3;
@@ -38,6 +38,7 @@
   code { font-family: var(--mono); font-size: 0.86em; background: var(--sunk); padding: 0.1em 0.3em; border-radius: 3px; overflow-wrap: anywhere; }
   .code { position: relative; }
   pre { margin: 0; background: var(--sunk); border: 1px solid var(--rule); border-radius: 6px; padding: 0.85rem 1rem; overflow-x: auto; font: 0.82rem/1.6 var(--mono); }
+  .prompt pre { white-space: pre-wrap; overflow-wrap: anywhere; padding-top: 2.2rem; }
   pre code { background: none; padding: 0; font-size: inherit; overflow-wrap: normal; }
   .copy { position: absolute; top: 0.45rem; right: 0.45rem; font: 500 0.75rem var(--font); color: var(--accent); background: var(--surface); border: 1px solid var(--rule); border-radius: 4px; padding: 0.2rem 0.6rem; cursor: pointer; }
   .copy:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -67,12 +68,55 @@
 <header style="display:flex;flex-direction:column;gap:0.7rem">
   <div class="eyebrow">Deployment guide · Tableau Server</div>
   <h1>Tableau MCP for the Plugin</h1>
-  <p class="lead">Tableau's official plugin for Claude adds skills for viewing, authoring and publishing workbooks and building data apps. Several of those skills move files through the MCP server. This page shows how to make your self-hosted server handle those files without Amazon S3.</p>
-  <p>Start from a working server set up with the <a href="index.html">base guide</a>. This page uses the same placeholders.</p>
+  <p class="lead">Tableau's official plugin for Claude adds skills for viewing, authoring and publishing workbooks and building data apps. Several of those skills move files through the MCP server. This page shows how to make your self-hosted server handle those files without Amazon S3, by applying a set of changes to your own clone with your coding agent.</p>
+  <p>This page is for readers who already run a Tableau MCP server set up with the <a href="index.html">base guide</a>. If you don't have one yet, start there. This page uses the same placeholders.</p>
 </header>
 
-<section id="overview">
-  <h2>Overview</h2>
+<section id="apply">
+  <h2>Apply it with your agent</h2>
+  <p>You apply both changes to <strong>your own clones</strong> with a coding agent such as Claude Code, and review what it did. Copy a prompt, paste it into the agent, and answer its questions. Do the MCP prompt first, then the plugin prompt. The agent stops before touching your running server; the steps that need an administrator are in <a href="#mcp-admin">Switch the server and check</a>.</p>
+  <p>The changes live in two public repositories. Both are community code, not Tableau software: read the diffs before you run them, as you would any code from outside your company.</p>
+  <ul>
+    <li><a href="https://github.com/lavitz-blip/tableau-mcp">lavitz-blip/tableau-mcp</a>, branch <code>main</code>: Tableau MCP 7.1.0 plus 12 commits (41 files, about 1,700 added lines). <a href="https://github.com/tableau/tableau-mcp/compare/v7.1.0...lavitz-blip:main">See the full diff</a>.</li>
+    <li><a href="https://github.com/lavitz-blip/tableau-plugin">lavitz-blip/tableau-plugin</a>, branch <code>main</code>: the official plugin plus three changes (<a href="#plugin">described below</a>).</li>
+  </ul>
+
+  <h3>Prompt A: the MCP server</h3>
+  <p>Run this in the agent, in the folder that holds your <code>tableau-mcp</code> clone. If you only have the npm package from the <a href="index.html">base guide</a>, the prompt makes the agent clone Tableau's repository instead.</p>
+  <div class="code prompt"><pre><code>I run a self-hosted Tableau MCP server. I want to add a community change set that keeps staged files (workbook uploads, the data-app template, workbook downloads) on the server's own disk instead of Amazon S3. Do this in my existing tableau-mcp clone, step by step:
+
+1. Find my clone (ask me if unsure). If I only have the npm package @tableau/mcp-server and no clone, run `git clone https://github.com/tableau/tableau-mcp.git` into a new folder and use that. Check that the working tree is clean, then create a new branch.
+2. Make sure the clone is on Tableau MCP 7.1.0 or newer (check package.json and the tags). If it is older, update it from the official repo first.
+3. Run `git remote add community https://github.com/lavitz-blip/tableau-mcp.git`, then `git fetch community main`.
+4. Apply the changes from community/main. Compare view: https://github.com/tableau/tableau-mcp/compare/v7.1.0...lavitz-blip:main . Merge it or cherry-pick its commits. If anything conflicts, port the changes by intent instead of guessing, and tell me what you decided.
+5. Run `npm ci`, the tests, and `npm run build`. Report failures; do not hide or skip them.
+6. Check the result against this behaviour:
+   - New settings MCP_LOCAL_FILE_STORE_DIR (absolute path) and MCP_LOCAL_FILE_STORE_PUBLIC_URL (base address, no /tableau-mcp). Both set or neither.
+   - Setting MCP_S3_BUCKET together with MCP_LOCAL_FILE_STORE_DIR makes the server refuse to start.
+   - FILE_TTL accepts 5 to 900 seconds, default 60.
+   - Links are signed and cover one file and one action. Upload links work once.
+   - Uploads are deleted right after publishing, and every file within 24 hours.
+   - An upload is capped at 5,000,000,000 bytes, and an upload that ends at a different size than announced is rejected.
+7. The code that signs and verifies file links is security-sensitive. Review it with extra care, and explain to me in plain words what you changed and why.
+
+Do not edit my .env, my scheduled task or my running server. Stop after the build and tell me what is left for me to do.</code></pre></div>
+
+  <h3>Prompt B: the plugin</h3>
+  <p>Run this in the agent. Have your MCP address ready: <code>https://&lt;mcp-host&gt;:&lt;port&gt;/tableau-mcp</code>.</p>
+  <div class="code prompt"><pre><code>I want a self-hosted build of Tableau's Claude plugin that talks to my own Tableau MCP server instead of Tableau's hosted one. Do this step by step:
+
+1. Find my clone of tableau/tableau-plugin (ask me if unsure). If I don't have one, run `git clone https://github.com/tableau/tableau-plugin.git` in a folder I choose. Check that the working tree is clean, then create a new branch.
+2. Run `git remote add community https://github.com/lavitz-blip/tableau-plugin.git`, then `git fetch community main`, and merge community/main. If it conflicts, port its three changes by intent instead: (a) a "self-hosted" build variant that takes the MCP address at build time with --mcp-url; (b) apply_plan.py in the data-app skill accepting Windows paths, not only "/" paths; (c) the data-app skill passing fileSizeBytes to request-workbook-upload when the tool's schema lists it. Tell me what you decided.
+3. Run `pip install -r build/requirements.txt`. On Windows, set PYTHONUTF8=1 first (the build otherwise reads files with the system code page).
+4. Ask me for my MCP address, then run `python build/build.py --variant self-hosted --mcp-url https://&lt;mcp-host&gt;:&lt;port&gt;/tableau-mcp claude`, using my address. The output is dist/claude-self-hosted/ (plugin and marketplace name tableau-plugin-self-hosted, MCP server key TableauSelfHosted).
+5. Install that build as a Claude Code plugin from the local marketplace in dist/claude-self-hosted/, and show me the commands you used.
+6. The official Tableau plugin and the self-hosted one must not both be enabled. Check which plugins I have and tell me to disable the official one.</code></pre></div>
+  <p>To keep up with Tableau's own updates later, in your plugin clone run <code>git remote add upstream https://github.com/tableau/tableau-plugin.git</code> once, then <code>git pull upstream main</code>, and rebuild.</p>
+</section>
+
+<section id="mcp">
+  <h2>What changed in the MCP server</h2>
+  <p>This section explains what the change set does, and holds the settings and the administrator steps that follow Prompt A. Start from a working server set up with the <a href="index.html">base guide</a>; it uses the same placeholders. The server must be on <strong>Tableau MCP 7.1.0 or newer</strong>.</p>
 
   <h3>What the plugin needs from your server</h3>
   <p>The plugin is a set of skills: instructions and scripts that tell Claude how to handle Tableau requests. It adds no server of its own. Every skill calls the Tableau MCP tools you already host, signed in as the user who asked. So what the plugin can do depends on which tools your server offers.</p>
@@ -86,15 +130,15 @@
   <h3>Why the standard server falls short</h3>
   <p>The official Tableau MCP server keeps these files in <strong>Amazon S3</strong>, set with <code>MCP_S3_BUCKET</code>. Without a bucket, a server running over HTTP can't stage uploads or hand out the data-app template, so the authoring and data-app skills stop. Many self-hosted installs run inside a company network with no S3 bucket, and don't want one.</p>
 
-  <h3>What the fork changes</h3>
-  <p>A community fork, <a href="https://github.com/lavitz-blip/tableau-mcp/tree/feature/local-file-store">lavitz-blip/tableau-mcp</a> (branch <code>feature/local-file-store</code>, based on Tableau MCP 7.1.0), adds a <strong>local file store</strong>: the MCP server keeps those files in a folder on its own disk and serves them itself.</p>
+  <h3>What the change set does</h3>
+  <p>It adds a <strong>local file store</strong>: the MCP server keeps those files in a folder on its own disk and serves them itself.</p>
   <ul>
     <li><strong>Two new settings:</strong> the folder to use, and the server's public address used to build the links.</li>
     <li><strong>Signed, short-lived links.</strong> Each link is for one file and one action (upload or download), and expires after <code>FILE_TTL</code> seconds.</li>
     <li><strong>Automatic cleanup.</strong> Uploads are deleted as soon as they're published, and every file is deleted within 24 hours.</li>
     <li><strong>No change for users or the plugin.</strong> The tools return the same fields as with S3; only the link address differs.</li>
   </ul>
-  <p>Everything else is the official server, unchanged. It is not a Tableau product: review the changes before you run them, the same way you would any code from outside your company.</p>
+  <p>Everything else is the official server, unchanged.</p>
 
   <figure>
     <svg viewBox="0 0 760 300" role="img" aria-label="Files move between Claude and the MCP server's own disk, never through S3" font-size="13" font-family="system-ui, -apple-system, Segoe UI, sans-serif">
@@ -105,7 +149,7 @@
       <text class="t-soft" x="134" y="118" text-anchor="middle" font-size="11.5">on the user's machine</text>
       <text class="t-soft" x="134" y="134" text-anchor="middle" font-size="11.5">calls tools, follows links</text>
       <rect class="box-main" x="300" y="72" width="220" height="80" rx="8"/>
-      <text class="t-ink" x="410" y="100" text-anchor="middle" font-weight="600">Tableau MCP (fork)</text>
+      <text class="t-ink" x="410" y="100" text-anchor="middle" font-weight="600">Tableau MCP (with changes)</text>
       <text class="t-ink" x="410" y="118" text-anchor="middle" font-size="11.5">/tableau-mcp  tools</text>
       <text class="t-ink" x="410" y="134" text-anchor="middle" font-size="11.5">/files/…  signed links</text>
       <rect class="box" x="576" y="72" width="160" height="80" rx="8"/>
@@ -133,52 +177,23 @@
     </tbody>
   </table></div>
   <p>On an older server those tools either don't appear or return an error, and the plugin skills that need them won't run.</p>
-</section>
 
-<section id="technical">
-  <h2>Technical guide</h2>
-  <p>Run everything in an elevated PowerShell on the MCP machine. Besides the base guide's placeholders you need two more:</p>
+  <h3 id="mcp-settings">The settings</h3>
+  <p>Run the commands in an elevated PowerShell on the MCP machine. Besides the base guide's placeholders you need two more:</p>
   <div class="table-wrap"><table>
     <thead><tr><th>Placeholder</th><th>What it is</th><th>Example</th></tr></thead>
     <tbody>
-      <tr><td><code>&lt;fork-dir&gt;</code></td><td>New folder for the fork. Your current <code>&lt;install-dir&gt;</code> stays as it is, so you can switch back</td><td><code>C:\tableau-mcp-fork</code></td></tr>
+      <tr><td><code>&lt;clone-dir&gt;</code></td><td>The <code>tableau-mcp</code> clone the agent built. Your current <code>&lt;install-dir&gt;</code> stays as it is, so you can switch back</td><td><code>C:\tableau-mcp</code></td></tr>
       <tr><td><code>&lt;files-dir&gt;</code></td><td>Folder for staged files. Local disk, not a network share</td><td><code>D:\mcp-files</code></td></tr>
     </tbody>
   </table></div>
-
-  <h3>1. Before you start</h3>
-  <ul>
-    <li><strong>A working base install</strong> from the <a href="index.html">base guide</a>: certificate, sign-in key, <code>.env</code> and the <code>TableauMCP</code> task.</li>
-    <li><strong>Tableau Server version</strong> that matches the features you want (see the table above).</li>
-    <li><strong>Git</strong> and <strong>Node.js 22.7.5 or newer</strong> on the MCP machine: <code>git --version</code>, <code>node --version</code>.</li>
-    <li><strong>A maintenance window.</strong> Switching restarts the MCP server, which signs every user out. Tableau Server itself is not restarted.</li>
-  </ul>
-  <div class="note" id="test-instance">
-    <p><strong>Try it on a test instance first.</strong> You can run a second copy beside the live one, on another port (say <code>3928</code>), so your users stay on the live server until you're ready. Follow steps 2 to 5 with another folder and another <code>&lt;files-dir&gt;</code>, then in that copy's <code>.env</code> change every value that names the port or a folder:</p>
-    <ul>
-      <li>add <code>PORT=3928</code>;</li>
-      <li><code>OAUTH_ISSUER</code>, <code>OAUTH_RESOURCE_URI</code> and <code>MCP_LOCAL_FILE_STORE_PUBLIC_URL</code> to <code>https://&lt;mcp-host&gt;:3928</code>;</li>
-      <li><code>FILE_LOGGER_DIRECTORY</code> to its own logs folder.</li>
-    </ul>
-    <p>Skip step 6, which changes the live task. Instead create a second task with the base guide's <code>Register-ScheduledTask</code> block, using a new task name, <code>--use-system-ca build\index.js</code> and the test folder. Open port 3928 in the firewall and point one Claude client at <code>https://&lt;mcp-host&gt;:3928/tableau-mcp</code>.</p>
-  </div>
-
-  <h3>2. Install the fork from source</h3>
-  <p>The base guide installs Tableau's package from npm. The fork isn't published on npm, so you build it from its Git branch into a new folder:</p>
-  <div class="code"><pre><code>git clone -c core.longpaths=true -b feature/local-file-store https://github.com/lavitz-blip/tableau-mcp.git &lt;fork-dir&gt;
-Set-Location &lt;fork-dir&gt;
-npm ci
-npm run build</code></pre></div>
-  <p>The build must end with <code>build\index.js</code> in place. Then reuse your existing settings:</p>
-  <div class="code"><pre><code>Copy-Item &lt;install-dir&gt;\.env &lt;fork-dir&gt;\.env
-icacls &lt;fork-dir&gt; /grant "SYSTEM:(OI)(CI)(R)"</code></pre></div>
-  <p>The paths in <code>.env</code> (certificates, sign-in key, logs) can keep pointing at <code>&lt;install-dir&gt;</code>. If you move those files, update the paths.</p>
-
-  <h3>3. Add the file store settings</h3>
   <p>Create the folder and let the server's account (SYSTEM) write to it:</p>
   <div class="code"><pre><code>New-Item -ItemType Directory -Force &lt;files-dir&gt;
 icacls &lt;files-dir&gt; /grant "SYSTEM:(OI)(CI)(M)"</code></pre></div>
-  <p>Add these lines to <code>&lt;fork-dir&gt;\.env</code>:</p>
+  <p>If the clone is a new folder, reuse your existing settings first:</p>
+  <div class="code"><pre><code>Copy-Item &lt;install-dir&gt;\.env &lt;clone-dir&gt;\.env
+icacls &lt;clone-dir&gt; /grant "SYSTEM:(OI)(CI)(R)"</code></pre></div>
+  <p>The paths in <code>.env</code> (certificates, sign-in key, logs) can keep pointing at <code>&lt;install-dir&gt;</code>. If you move those files, update the paths. Then add these lines to <code>&lt;clone-dir&gt;\.env</code>:</p>
   <div class="code"><pre><code># Local file store: staged uploads, the data-app template and workbook downloads
 MCP_LOCAL_FILE_STORE_DIR=&lt;files-dir&gt;
 MCP_LOCAL_FILE_STORE_PUBLIC_URL=https://&lt;mcp-host&gt;:&lt;port&gt;
@@ -192,50 +207,57 @@ FILE_TTL=60</code></pre></div>
     <li>The file store only works with <code>TRANSPORT=http</code>, which the base guide already uses.</li>
   </ul>
 
-  <h3>4. Turn on data apps</h3>
-  <p>Feature flags live in <code>&lt;fork-dir&gt;\build\features.json</code>, which the server reads at startup. Data apps are off by default; workbook download links (<code>workbook-file-mode</code>) are already on. Turn data apps on:</p>
-  <div class="code"><pre><code>$f = "&lt;fork-dir&gt;\build\features.json"
+  <h3>Turn on data apps</h3>
+  <p>Feature flags live in <code>&lt;clone-dir&gt;\build\features.json</code>, which the server reads at startup. Data apps are off by default; workbook download links (<code>workbook-file-mode</code>) are already on. Turn data apps on:</p>
+  <div class="code"><pre><code>$f = "&lt;clone-dir&gt;\build\features.json"
 $j = Get-Content $f -Raw | ConvertFrom-Json
 $j.'data-apps' = $true
 [IO.File]::WriteAllText($f, ($j | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))</code></pre></div>
   <div class="note">
     <p><strong>Every rebuild turns it off again.</strong> <code>npm run build</code> copies the default <code>features.json</code> over <code>build\features.json</code>. Run this block again after each update and rebuild, before you restart.</p>
   </div>
-  <p>Skip this step if your Tableau Server is older than 2026.3.0: the flag can't make <code>scaffold-data-app</code> work there.</p>
+  <p>Skip this if your Tableau Server is older than 2026.3.0: the flag can't make <code>scaffold-data-app</code> work there.</p>
   <p><strong>Publishing data sources</strong> (<code>request-datasource-upload</code>, <code>publish-datasource</code>) is behind a separate flag, <code>datasource-authoring</code>, also off by default. To turn it on, add <code>$j.'datasource-authoring' = $true</code> before the last line of the block above.</p>
 
-  <h3>5. Optional: choose which tools users get</h3>
+  <h3>Optional: choose which tools users get</h3>
   <p>The plugin can only do what the tools allow. To keep users from deleting content or changing users while you try it, add to <code>.env</code>:</p>
   <div class="code"><pre><code>EXCLUDE_TOOLS=delete-content,confirm-delete-content,update-user,pulse</code></pre></div>
   <p>Or allow only a list with <code>INCLUDE_TOOLS</code>. Names the server doesn't know are ignored without a warning, so copy them from the <a href="https://github.com/tableau/tableau-mcp">tool list</a>. If you exclude <code>publish-workbook</code> or <code>request-workbook-upload</code>, the plugin can't publish.</p>
 
-  <h3>6. Switch the task and check</h3>
-  <p>Point the existing task at the fork. The script path changes from <code>node_modules\@tableau\mcp-server\build\index.js</code> to <code>build\index.js</code>:</p>
+  <h3 id="mcp-admin">Switch the server and check</h3>
+  <p>These steps need an administrator on the MCP machine. Switching restarts the MCP server, which signs every user out, so pick a maintenance window. Tableau Server itself is not restarted.</p>
+  <div class="note" id="test-instance">
+    <p><strong>Try it on a test instance first.</strong> You can run a second copy beside the live one, on another port (say <code>3928</code>), so your users stay on the live server until you're ready. Use another <code>&lt;files-dir&gt;</code>, and in the copy's <code>.env</code> change every value that names the port or a folder:</p>
+    <ul>
+      <li>add <code>PORT=3928</code>;</li>
+      <li><code>OAUTH_ISSUER</code>, <code>OAUTH_RESOURCE_URI</code> and <code>MCP_LOCAL_FILE_STORE_PUBLIC_URL</code> to <code>https://&lt;mcp-host&gt;:3928</code>;</li>
+      <li><code>FILE_LOGGER_DIRECTORY</code> to its own logs folder.</li>
+    </ul>
+    <p>Don't change the live task. Instead create a second task with the base guide's <code>Register-ScheduledTask</code> block, using a new task name, <code>--use-system-ca build\index.js</code> and the test folder. Open port 3928 in the firewall and point one Claude client at <code>https://&lt;mcp-host&gt;:3928/tableau-mcp</code>.</p>
+  </div>
+  <p>Point the existing task at the clone. The script path changes from <code>node_modules\@tableau\mcp-server\build\index.js</code> to <code>build\index.js</code>:</p>
   <div class="code"><pre><code>$node = (Get-Command node).Source
 Stop-ScheduledTask -TaskName TableauMCP
-Set-ScheduledTask -TaskName TableauMCP -Action (New-ScheduledTaskAction -Execute $node -Argument "--use-system-ca build\index.js" -WorkingDirectory "&lt;fork-dir&gt;")
+Set-ScheduledTask -TaskName TableauMCP -Action (New-ScheduledTaskAction -Execute $node -Argument "--use-system-ca build\index.js" -WorkingDirectory "&lt;clone-dir&gt;")
 Start-ScheduledTask -TaskName TableauMCP</code></pre></div>
-  <p>To switch back, run the same block with <code>node_modules\@tableau\mcp-server\build\index.js</code> and <code>&lt;install-dir&gt;</code>.</p>
-  <p>Then check, in order:</p>
+  <p>To switch back, run the same block with <code>node_modules\@tableau\mcp-server\build\index.js</code> and <code>&lt;install-dir&gt;</code>. Then check, in order:</p>
   <ul>
     <li><strong>The log</strong> shows a startup line with <code>https://</code> and no error about <code>MCP_LOCAL_FILE_STORE</code>.</li>
     <li><strong>The <code>401</code> check</strong> from the base guide's step 6 still prints <code>401</code>.</li>
     <li><strong>Tools:</strong> in Claude Code, <code>/mcp</code> → <code>tableau</code> lists <code>scaffold-data-app</code> (if you turned data apps on) and <code>request-workbook-upload</code>.</li>
     <li><strong>A file link:</strong> ask <em>"Download the workbook [name] from Tableau."</em> The answer contains a link starting with <code>https://&lt;mcp-host&gt;:&lt;port&gt;/files/</code>, and a file appears in <code>&lt;files-dir&gt;</code>.</li>
   </ul>
-  <p>The log is still in <code>&lt;install-dir&gt;\logs</code>, because the copied <code>.env</code> points there.</p>
 
-  <h3>Updating the fork later</h3>
-  <p>Stop the task first: the build deletes and recreates <code>build\</code>, including the data-app template the running server hands out.</p>
+  <h3>Updating later</h3>
+  <p>Stop the task first: the build deletes and recreates <code>build\</code>, including the data-app template the running server hands out. Pull Tableau's updates into your clone (or ask your agent to), then:</p>
   <div class="code"><pre><code>Stop-ScheduledTask -TaskName TableauMCP
-Set-Location &lt;fork-dir&gt;
-git pull
+Set-Location &lt;clone-dir&gt;
 npm ci
 npm run build
-# Now redo step 4 (the build reset features.json), then:
+# Now redo the data apps step (the build reset features.json), then:
 Start-ScheduledTask -TaskName TableauMCP</code></pre></div>
 
-  <h3>7. How the file store behaves</h3>
+  <h3>How the file store behaves</h3>
   <ul>
     <li><strong>Every link is signed</strong> and covers one file and one action. Upload links work once.</li>
     <li><strong>Links expire</strong> after <code>FILE_TTL</code> seconds. An upload has to start in time; a long upload that started in time isn't cut off.</li>
@@ -245,7 +267,7 @@ Start-ScheduledTask -TaskName TableauMCP</code></pre></div>
     <li><strong>Whoever follows the link must reach <code>&lt;mcp-host&gt;</code>.</strong> Claude Code or Cursor on a laptop inside your network can. A cloud-hosted agent or sandbox usually can't reach an internal host.</li>
   </ul>
 
-  <h3>8. If it fails</h3>
+  <h3>If it fails</h3>
   <div class="table-wrap"><table>
     <thead><tr><th>Symptom</th><th>Cause</th><th>Fix</th></tr></thead>
     <tbody>
@@ -257,23 +279,38 @@ Start-ScheduledTask -TaskName TableauMCP</code></pre></div>
       <tr><td>Link answers <code>400</code></td><td>The upload ended at a different size than announced</td><td>Retry with a new upload. Nothing was stored</td></tr>
       <tr><td>Link answers <code>404</code></td><td>File already deleted (published, or older than 24 hours)</td><td>Run the step again</td></tr>
       <tr><td>Link times out or can't be resolved</td><td>The agent runs in a cloud-hosted sandbox, outside your network</td><td>Use Claude Code or Cursor on a machine inside your network</td></tr>
-      <tr><td>Uploads fail with a server error</td><td>SYSTEM can't write to <code>&lt;files-dir&gt;</code></td><td>Repeat the <code>icacls</code> line in step 3</td></tr>
-      <tr><td><code>scaffold-data-app</code> missing</td><td>Flag off (often after a rebuild), or Tableau Server older than 2026.3.0</td><td>Redo step 4 and restart; check <code>tsm version</code></td></tr>
+      <tr><td>Uploads fail with a server error</td><td>SYSTEM can't write to <code>&lt;files-dir&gt;</code></td><td>Repeat the <code>icacls</code> line for <code>&lt;files-dir&gt;</code></td></tr>
+      <tr><td><code>scaffold-data-app</code> missing</td><td>Flag off (often after a rebuild), or Tableau Server older than 2026.3.0</td><td>Redo the data apps step and restart; check <code>tsm version</code></td></tr>
       <tr><td>Publishing fails with a version error</td><td>Tableau Server older than 2026.2</td><td>Expected; upgrade Tableau Server to publish</td></tr>
     </tbody>
   </table></div>
-  <p>More detail: the fork's <a href="https://github.com/lavitz-blip/tableau-mcp/blob/feature/local-file-store/docs/docs/configuration/mcp-config/env-vars.md">settings reference</a> (search for <code>MCP_LOCAL_FILE_STORE_DIR</code>), and the <a href="https://github.com/tableau/tableau-mcp">official Tableau MCP repository</a>.</p>
+  <p>More detail: the <a href="https://github.com/lavitz-blip/tableau-mcp/blob/main/docs/docs/configuration/mcp-config/env-vars.md">settings reference</a> (search for <code>MCP_LOCAL_FILE_STORE_DIR</code>), and the <a href="https://github.com/tableau/tableau-mcp">official Tableau MCP repository</a>.</p>
 </section>
 
 <section id="plugin">
-  <h2>The plugin</h2>
-  <!-- PLUGIN SECTION: owner fills this in -->
-  <div class="note">
-    <p><strong>Coming soon:</strong> installing Tableau's plugin and pointing it at your server.</p>
-  </div>
+  <h2>What changed in the plugin</h2>
+  <p>Tableau's plugin repository, <a href="https://github.com/tableau/tableau-plugin">tableau/tableau-plugin</a>, builds the plugin for each platform from one source. <a href="https://github.com/lavitz-blip/tableau-plugin">lavitz-blip/tableau-plugin</a> is that repository plus three changes (merged in its pull request #1):</p>
+  <ol>
+    <li><strong>A "self-hosted" build variant.</strong> The official plugin is built to talk to Tableau's hosted MCP server. This variant takes your server's address when you build, so the plugin talks to your own MCP server instead.</li>
+    <li><strong>Windows paths in the data-app skill.</strong> The skill's <code>apply_plan.py</code> script accepted only paths written with <code>/</code>, so it failed on Windows. It now accepts both (<a href="https://github.com/tableau/tableau-plugin/issues/35">upstream issue #35</a>).</li>
+    <li><strong>File size on workbook uploads.</strong> The data-app skill now passes <code>fileSizeBytes</code> to <code>request-workbook-upload</code> when the tool lists that field, which the local file store uses to check the upload.</li>
+  </ol>
+
+  <h3>How the self-hosted variant finds your server</h3>
+  <p>You give the build your MCP address; it writes it into the plugin's MCP configuration in place of Tableau's hosted address:</p>
+  <div class="code"><pre><code>pip install -r build/requirements.txt
+# Windows only: the build reads files with the system code page otherwise
+$env:PYTHONUTF8 = "1"
+python build/build.py --variant self-hosted --mcp-url https://&lt;mcp-host&gt;:&lt;port&gt;/tableau-mcp claude</code></pre></div>
+  <ul>
+    <li><strong>Output:</strong> <code>dist/claude-self-hosted/</code>.</li>
+    <li><strong>Names:</strong> the plugin and its marketplace are <code>tableau-plugin-self-hosted</code>, and the MCP server key is <code>TableauSelfHosted</code>. They differ from the official <code>Tableau</code> names so the two can be installed side by side, but <strong>don't enable both</strong>: they offer the same skills.</li>
+    <li><strong>Sign-in</strong> works as with the official plugin, through your own server's per-user OAuth from the <a href="index.html">base guide</a>.</li>
+    <li><strong>It needs the MCP changes above</strong> for uploads, the data-app template and workbook downloads to work without S3.</li>
+  </ul>
 </section>
 
-<footer>Community guide, not an official Tableau document. The fork is community code, not Tableau software. All hostnames and values are placeholders or fictional examples.</footer>
+<footer>Community guide, not an official Tableau document. The changes described here are community code, not Tableau software. All hostnames and values are placeholders or fictional examples.</footer>
 </main>
 <script>
   // ponytail: one copy button per code block, select-text fallback when the clipboard API is blocked (file:// pages)
