@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tableau MCP for the Plugin</title>
+<meta name="description" content="Make a self-hosted Tableau MCP server handle the files that Tableau's Claude plugin needs, using a local file store instead of Amazon S3.">
+<style>
+  :root {
+    --bg: #f7f8f9; --surface: #ffffff; --sunk: #eef1f3;
+    --ink: #1c2126; --soft: #4d565e; --rule: #dde1e5; --axis: #9aa3ab;
+    --accent: #0f6e78; --accent-wash: #e6f0f1;
+    --warn: #8a5a12; --warn-wash: #f6efe2; --warn-rule: #e0cda6;
+    --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, "Cascadia Code", Consolas, "Courier New", monospace;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14171a; --surface: #1b1f23; --sunk: #22272c;
+      --ink: #e6eaed; --soft: #aab3ba; --rule: #2d343a; --axis: #6b747c;
+      --accent: #5fb8c1; --accent-wash: #173235;
+      --warn: #d8a95f; --warn-wash: #2a2318; --warn-rule: #4a3d24;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 1rem/1.65 var(--font); }
+  .page { max-width: 46rem; margin: 0 auto; padding: 2.5rem 16px 5rem; display: flex; flex-direction: column; gap: 2rem; }
+  h1 { font-size: clamp(1.8rem, 5vw, 2.4rem); line-height: 1.15; letter-spacing: -0.02em; margin: 0; }
+  h2 { font-size: 1.3rem; margin: 0; padding-top: 1.5rem; border-top: 1px solid var(--rule); }
+  h3 { font-size: 1.02rem; margin: 0.6rem 0 0; }
+  p, ul { margin: 0; }
+  section { display: flex; flex-direction: column; gap: 0.8rem; }
+  .lead { color: var(--soft); font-size: 1.08rem; }
+  .eyebrow { font: 600 0.72rem var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); }
+  a { color: var(--accent); }
+  code { font-family: var(--mono); font-size: 0.86em; background: var(--sunk); padding: 0.1em 0.3em; border-radius: 3px; overflow-wrap: anywhere; }
+  .code { position: relative; }
+  pre { margin: 0; background: var(--sunk); border: 1px solid var(--rule); border-radius: 6px; padding: 0.85rem 1rem; overflow-x: auto; font: 0.82rem/1.6 var(--mono); }
+  pre code { background: none; padding: 0; font-size: inherit; overflow-wrap: normal; }
+  .copy { position: absolute; top: 0.45rem; right: 0.45rem; font: 500 0.75rem var(--font); color: var(--accent); background: var(--surface); border: 1px solid var(--rule); border-radius: 4px; padding: 0.2rem 0.6rem; cursor: pointer; }
+  .copy:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  ul { padding-left: 1.2rem; display: flex; flex-direction: column; gap: 0.35rem; }
+  li::marker { color: var(--accent); }
+  .table-wrap { overflow-x: auto; border: 1px solid var(--rule); border-radius: 6px; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.92rem; }
+  th, td { text-align: left; vertical-align: top; padding: 0.55rem 0.8rem; border-bottom: 1px solid var(--rule); }
+  th { font: 600 0.72rem var(--font); letter-spacing: 0.08em; text-transform: uppercase; color: var(--soft); background: var(--sunk); }
+  tbody tr:last-child td { border-bottom: none; }
+  .note { background: var(--warn-wash); border: 1px solid var(--warn-rule); border-radius: 6px; padding: 0.8rem 1rem; }
+  .note strong { color: var(--warn); }
+  figure { margin: 0; background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 0.5rem; }
+  figure svg { display: block; width: 100%; height: auto; }
+  svg .t-ink { fill: var(--ink); }
+  svg .t-soft { fill: var(--soft); }
+  svg .box { fill: none; stroke: var(--axis); stroke-width: 1.25; }
+  svg .box-main { fill: var(--accent-wash); stroke: var(--accent); stroke-width: 2; }
+  svg .edge { fill: none; stroke: var(--axis); stroke-width: 1.25; }
+  svg .head { fill: var(--axis); }
+  footer { color: var(--soft); font-size: 0.88rem; border-top: 1px solid var(--rule); padding-top: 1.2rem; }
+</style>
+</head>
+<body>
+<main class="page">
+
+<header style="display:flex;flex-direction:column;gap:0.7rem">
+  <div class="eyebrow">Deployment guide · Tableau Server</div>
+  <h1>Tableau MCP for the Plugin</h1>
+  <p class="lead">Tableau's official plugin for Claude adds skills for viewing, authoring and publishing workbooks and building data apps. Several of those skills move files through the MCP server. This page shows how to make your self-hosted server handle those files without Amazon S3.</p>
+  <p>Start from a working server set up with the <a href="index.html">base guide</a>. This page uses the same placeholders.</p>
+</header>
+
+<section id="overview">
+  <h2>Overview</h2>
+
+  <h3>What the plugin needs from your server</h3>
+  <p>The plugin is a set of skills: instructions and scripts that tell Claude how to handle Tableau requests. It adds no server of its own. Every skill calls the Tableau MCP tools you already host, signed in as the user who asked. So what the plugin can do depends on which tools your server offers.</p>
+  <p>Some tools hand files back and forth instead of plain text:</p>
+  <ul>
+    <li><code>request-workbook-upload</code> and <code>request-datasource-upload</code> give Claude a place to upload a workbook or data source before it's published.</li>
+    <li><code>scaffold-data-app</code> gives Claude the starter template for a data app.</li>
+    <li><code>download-workbook</code> gives Claude a link to a workbook file.</li>
+  </ul>
+
+  <h3>Why the standard server falls short</h3>
+  <p>The official Tableau MCP server keeps these files in <strong>Amazon S3</strong>, set with <code>MCP_S3_BUCKET</code>. Without a bucket, a server running over HTTP can't stage uploads or hand out the data-app template, so the authoring and data-app skills stop. Many self-hosted installs run inside a company network with no S3 bucket, and don't want one.</p>
+
+  <h3>What the fork changes</h3>
+  <p>A community fork, <a href="https://github.com/lavitz-blip/tableau-mcp/tree/feature/local-file-store">lavitz-blip/tableau-mcp</a> (branch <code>feature/local-file-store</code>, based on Tableau MCP 7.1.0), adds a <strong>local file store</strong>: the MCP server keeps those files in a folder on its own disk and serves them itself.</p>
+  <ul>
+    <li><strong>Two new settings:</strong> the folder to use, and the server's public address used to build the links.</li>
+    <li><strong>Signed, short-lived links.</strong> Each link is for one file and one action (upload or download), and expires after <code>FILE_TTL</code> seconds.</li>
+    <li><strong>Automatic cleanup.</strong> Uploads are deleted as soon as they're published, and every file is deleted within 24 hours.</li>
+    <li><strong>No change for users or the plugin.</strong> The tools return the same fields as with S3; only the link address differs.</li>
+  </ul>
+  <p>Everything else is the official server, unchanged. It is not a Tableau product: review the changes before you run them, the same way you would any code from outside your company.</p>
+
+  <figure>
+    <svg viewBox="0 0 760 300" role="img" aria-label="Files move between Claude and the MCP server's own disk, never through S3" font-size="13" font-family="system-ui, -apple-system, Segoe UI, sans-serif">
+      <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="head" d="M0 0L10 5L0 10z"/></marker></defs>
+      <text class="t-ink" x="24" y="32" font-size="15" font-weight="600">Files stay on the MCP machine, never in S3</text>
+      <rect class="box" x="24" y="72" width="220" height="80" rx="8"/>
+      <text class="t-ink" x="134" y="100" text-anchor="middle" font-weight="600">Claude + the plugin</text>
+      <text class="t-soft" x="134" y="118" text-anchor="middle" font-size="11.5">on the user's machine</text>
+      <text class="t-soft" x="134" y="134" text-anchor="middle" font-size="11.5">calls tools, follows links</text>
+      <rect class="box-main" x="300" y="72" width="220" height="80" rx="8"/>
+      <text class="t-ink" x="410" y="100" text-anchor="middle" font-weight="600">Tableau MCP (fork)</text>
+      <text class="t-ink" x="410" y="118" text-anchor="middle" font-size="11.5">/tableau-mcp  tools</text>
+      <text class="t-ink" x="410" y="134" text-anchor="middle" font-size="11.5">/files/…  signed links</text>
+      <rect class="box" x="576" y="72" width="160" height="80" rx="8"/>
+      <text class="t-ink" x="656" y="106" text-anchor="middle" font-weight="600">Tableau Server</text>
+      <text class="t-soft" x="656" y="124" text-anchor="middle" font-size="11.5">&lt;tableau-url&gt;</text>
+      <rect class="box" x="300" y="208" width="220" height="64" rx="8"/>
+      <text class="t-ink" x="410" y="234" text-anchor="middle" font-weight="600">&lt;files-dir&gt;</text>
+      <text class="t-soft" x="410" y="252" text-anchor="middle" font-size="11.5">same machine, wiped within 24 h</text>
+      <path class="edge" d="M244 112H296" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+      <path class="edge" d="M520 112H572" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+      <path class="edge" d="M410 152V204" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+      <text class="t-soft" x="270" y="104" text-anchor="middle" font-size="11.5">HTTPS</text>
+      <text class="t-soft" x="546" y="104" text-anchor="middle" font-size="11.5">as user</text>
+    </svg>
+  </figure>
+
+  <h3>What needs which Tableau Server version</h3>
+  <p>The file store doesn't lift Tableau Server's own limits. Check yours with <code>tsm version</code>.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Feature</th><th>Tools</th><th>Tableau Server</th></tr></thead>
+    <tbody>
+      <tr><td>Finding, viewing and querying content (base guide)</td><td><code>search-content</code>, <code>query-datasource</code>, …</td><td>2025.3 or newer</td></tr>
+      <tr><td>Publishing workbooks</td><td><code>publish-workbook</code>, <code>request-workbook-upload</code></td><td>2026.2 or newer</td></tr>
+      <tr><td>Data apps</td><td><code>scaffold-data-app</code>, <code>move-workbook</code></td><td>2026.3.1 or newer, plus the <code>data-apps</code> feature flag</td></tr>
+    </tbody>
+  </table></div>
+  <p>On an older server those tools either don't appear or return an error, and the plugin skills that need them won't run.</p>
+</section>
+
+<section id="technical">
+  <h2>Technical guide</h2>
+</section>
+
+<section id="plugin">
+  <h2>The plugin</h2>
+  <!-- PLUGIN SECTION: owner fills this in -->
+  <div class="note">
+    <p><strong>Coming soon:</strong> installing Tableau's plugin and pointing it at your server.</p>
+  </div>
+</section>
+
+<footer>Community guide, not an official Tableau document. The fork is community code, not Tableau software. All hostnames and values are placeholders or fictional examples.</footer>
+</main>
+<script>
+  // ponytail: one copy button per code block, select-text fallback when the clipboard API is blocked (file:// pages)
+  document.querySelectorAll(".code").forEach(function (wrap) {
+    var btn = document.createElement("button");
+    btn.className = "copy"; btn.type = "button"; btn.textContent = "Copy";
+    btn.addEventListener("click", function () {
+      var code = wrap.querySelector("code");
+      var done = function () { btn.textContent = "Copied"; setTimeout(function () { btn.textContent = "Copy"; }, 1500); };
+      var select = function () { var r = document.createRange(); r.selectNodeContents(code); var s = getSelection(); s.removeAllRanges(); s.addRange(r); btn.textContent = "Press Ctrl+C"; };
+      try { navigator.clipboard.writeText(code.textContent).then(done, select); } catch (e) { select(); }
+    });
+    wrap.appendChild(btn);
+  });
+</script>
+</body>
+</html>
