@@ -18,6 +18,13 @@ Tableau, each signed in as themselves (per-user OAuth, no shared credentials).
 
 The examples are for a Windows host. Every hostname and value is a placeholder.
 
+## Using Tableau's plugin
+
+[tableau-plugin.html](tableau-plugin.html) covers what Tableau's official Claude plugin needs from a
+self-hosted server: a community fork of Tableau MCP that keeps uploads, the data-app template and
+workbook downloads on the server's own disk instead of Amazon S3. It has an overview, a technical
+guide, and a section on the plugin itself (coming soon).
+
 ## Not official
 
 This is a community guide, not a Tableau document. For the full reference (Docker, Linux, every
