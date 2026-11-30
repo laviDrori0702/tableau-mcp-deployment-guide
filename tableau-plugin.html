@@ -86,7 +86,7 @@
   <div class="code prompt"><pre><code>I run a self-hosted Tableau MCP server. I want to add a community change set that keeps staged files (workbook uploads, the data-app template, workbook downloads) on the server's own disk instead of Amazon S3. Do this in my existing tableau-mcp clone, step by step:
 
 1. Find my clone (ask me if unsure). If I only have the npm package @tableau/mcp-server and no clone, run `git clone https://github.com/tableau/tableau-mcp.git` into a new folder and use that. If my scheduled task runs from this clone, work in a separate clone or worktree instead: the build deletes and recreates build/ under the running server. Check that the working tree is clean, then create a new branch.
-2. Make sure the clone is on a release tag of Tableau MCP, 7.1.0 or newer (check package.json and `git tag`), not an untagged main. If it is older, update it from the official repo first. Tell me which version you ended on. From 8.0.0 data apps are always on, with no data-apps feature flag.
+2. Make sure the clone is on a release tag of Tableau MCP, 7.1.0 or newer (check package.json and `git tag`), not an untagged main. If it is older, update it from the official repo first. Tell me which version you ended on. From 7.5.0 data apps are always on, with no data-apps feature flag.
 3. Run `git remote add community https://github.com/lavitz-blip/tableau-mcp.git`, then `git fetch community main`.
 4. Merge community/main. Compare view: https://github.com/tableau/tableau-mcp/compare/v7.1.0...lavitz-blip:main . If anything conflicts, port the changes by intent instead of guessing, and tell me what you decided.
 5. Run `npm ci` and `npm run build`. Run the unit tests (`npm test -- --run`) on the base before merging and again after, and report only the new failures: some tests already fail on Windows without these changes. Do not run the e2e or OAuth test suites, which need a live server and credentials.
@@ -174,7 +174,7 @@ Do not edit my .env, my scheduled task or my running server. Stop after the buil
     <tbody>
       <tr><td>Finding, viewing and querying content (base guide)</td><td><code>search-content</code>, <code>query-datasource</code>, …</td><td>2025.3 or newer</td></tr>
       <tr><td>Publishing workbooks</td><td><code>publish-workbook</code>, <code>request-workbook-upload</code></td><td>2026.2 or newer</td></tr>
-      <tr><td>Data apps</td><td><code>scaffold-data-app</code>, <code>move-workbook</code></td><td>2026.3.0 or newer, plus, on Tableau MCP 7.x, the <code>data-apps</code> feature flag (from 8.0.0 data apps are always on)</td></tr>
+      <tr><td>Data apps</td><td><code>scaffold-data-app</code>, <code>move-workbook</code></td><td>2026.3.0 or newer, plus, on Tableau MCP before 7.5.0, the <code>data-apps</code> feature flag (from 7.5.0 data apps are always on)</td></tr>
     </tbody>
   </table></div>
   <p>On an older server those tools either don't appear or return an error, and the plugin skills that need them won't run.</p>
@@ -208,8 +208,8 @@ FILE_TTL=60</code></pre></div>
     <li>The file store only works with <code>TRANSPORT=http</code>, which the base guide already uses.</li>
   </ul>
 
-  <h3>Turn on data apps (Tableau MCP 7.x only)</h3>
-  <p><strong>On Tableau MCP 8.0.0 or newer, skip this step:</strong> data apps are always on from that release and the <code>data-apps</code> flag no longer exists, so there is nothing to turn on (and the commands below would fail). Check your version in <code>&lt;clone-dir&gt;\package.json</code>.</p>
+  <h3>Turn on data apps (Tableau MCP before 7.5.0 only)</h3>
+  <p><strong>On Tableau MCP 7.5.0 or newer, skip this step:</strong> data apps are always on from that release and the <code>data-apps</code> flag no longer exists, so there is nothing to turn on (and the commands below would fail). Check your version in <code>&lt;clone-dir&gt;\package.json</code>.</p>
   <p>Feature flags live in <code>&lt;clone-dir&gt;\build\features.json</code>, which the server reads at startup. Data apps are off by default; workbook download links (<code>workbook-file-mode</code>) are already on. Turn data apps on:</p>
   <div class="code"><pre><code>$f = "&lt;clone-dir&gt;\build\features.json"
 $j = Get-Content $f -Raw | ConvertFrom-Json
@@ -282,7 +282,7 @@ Start-ScheduledTask -TaskName TableauMCP</code></pre></div>
       <tr><td>Link answers <code>404</code></td><td>File already deleted (published, or older than 24 hours)</td><td>Run the step again</td></tr>
       <tr><td>Link times out or can't be resolved</td><td>The agent runs in a cloud-hosted sandbox, outside your network</td><td>Use Claude Code or Cursor on a machine inside your network</td></tr>
       <tr><td>Uploads fail with a server error</td><td>SYSTEM can't write to <code>&lt;files-dir&gt;</code></td><td>Repeat the <code>icacls</code> line for <code>&lt;files-dir&gt;</code></td></tr>
-      <tr><td><code>scaffold-data-app</code> missing</td><td>On Tableau MCP 7.x, flag off (often after a rebuild); or Tableau Server older than 2026.3.0</td><td>On 7.x, redo the data apps step and restart; check <code>tsm version</code></td></tr>
+      <tr><td><code>scaffold-data-app</code> missing</td><td>Before Tableau MCP 7.5.0, flag off (often after a rebuild); or Tableau Server older than 2026.3.0</td><td>Before 7.5.0, redo the data apps step and restart; check <code>tsm version</code></td></tr>
       <tr><td>Publishing fails with a version error</td><td>Tableau Server older than 2026.2</td><td>Expected; upgrade Tableau Server to publish</td></tr>
     </tbody>
   </table></div>
