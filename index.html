@@ -133,7 +133,7 @@
   <p>Run everything in an elevated PowerShell on the MCP machine, except step 3, which runs on the Tableau Server host.</p>
 
   <h3>1. Install the server</h3>
-  <p><strong>Planning to use Tableau's plugin?</strong> See the <a href="tableau-plugin.html">plugin page</a> before installing: it installs a fork from source instead of this npm package.</p>
+  <p><strong>Planning to use Tableau's plugin?</strong> See the <a href="tableau-plugin.html">plugin page</a> before installing: it has you apply a set of changes to your own clone of Tableau MCP, with your coding agent, instead of using this npm package as is.</p>
   <p>Pin a version so a restart never upgrades by surprise. Check <a href="https://www.npmjs.com/package/@tableau/mcp-server">npm</a> for the latest; 6.0.4 is shown here.</p>
   <div class="code"><pre><code>New-Item -ItemType Directory -Force &lt;install-dir&gt;
 Set-Location &lt;install-dir&gt;
@@ -255,7 +255,7 @@ Start-ScheduledTask -TaskName TableauMCP</code></pre></div>
     <li><a href="https://github.com/tableau/tableau-mcp/blob/main/docs/docs/enterprise/tableau-server.md">Tableau MCP deployment guide for Tableau Server</a>: Tableau's own guide, including Docker and other ways to run it</li>
     <li><a href="https://github.com/tableau/tableau-mcp">Tableau MCP repository</a>: every environment variable, and the tool list for <code>INCLUDE_TOOLS</code> / <code>EXCLUDE_TOOLS</code></li>
     <li><a href="https://www.npmjs.com/package/@tableau/mcp-server">@tableau/mcp-server on npm</a>: released versions</li>
-    <li><a href="tableau-plugin.html">Tableau MCP for the Plugin</a>: the file store fork that Tableau's Claude plugin needs on a self-hosted server</li>
+    <li><a href="tableau-plugin.html">Tableau MCP for the Plugin</a>: the file store changes that Tableau's Claude plugin needs on a self-hosted server, applied with your coding agent</li>
   </ul>
 </section>
 

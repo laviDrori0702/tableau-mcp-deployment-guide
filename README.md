@@ -20,10 +20,16 @@ The examples are for a Windows host. Every hostname and value is a placeholder.
 
 ## Using Tableau's plugin
 
-[tableau-plugin.html](tableau-plugin.html) covers what Tableau's official Claude plugin needs from a
-self-hosted server: a community fork of Tableau MCP that keeps uploads, the data-app template and
-workbook downloads on the server's own disk instead of Amazon S3. It has an overview, a technical
-guide, and a section on the plugin itself (coming soon).
+[tableau-plugin.html](tableau-plugin.html) is for readers who already run a server from the base guide.
+It covers what Tableau's official Claude plugin needs from a self-hosted server: community changes
+that keep uploads, the data-app template and workbook downloads on the server's own disk instead of
+Amazon S3. You apply them to your own clones with your coding agent. The page has:
+
+1. Copy-paste prompts for your agent: one for your `tableau-mcp` clone, one for the plugin.
+2. What changed in the MCP server: the local file store, settings, feature flags, administrator
+   steps and troubleshooting.
+3. What changed in the plugin: a self-hosted build variant, Windows paths in the data-app skill,
+   and the file size passed on workbook uploads.
 
 ## Not official
 
